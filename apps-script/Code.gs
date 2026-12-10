@@ -8,8 +8,8 @@
  * Do not put patient names or other PHI in task notes.
  */
 
-const FREQ_MONTHS = { M: 1, Q: 3, S: 6, A: 12 };
-const FREQ_OK = ['', 'M', 'Q', 'S', 'A', 'N', 'X'];
+const FREQ_MONTHS = { M: 1, B: 2, Q: 3, S: 6, A: 12, T: 24 };
+const FREQ_OK = ['', 'M', 'B', 'Q', 'S', 'A', 'T', 'N', 'X'];
 const TASK_COLS = ['id', 'std', 'sec', 'text', 'cond', 'freq', 'owner', 'next', 'last', 'lastBy', 'lastNote', 'order', 'custom'];
 const LOG_COLS = ['logId', 'at', 'taskId', 'std', 'date', 'by', 'note', 'role', 'undone', 'prev'];
 const PEOPLE_COLS = ['name', 'added'];

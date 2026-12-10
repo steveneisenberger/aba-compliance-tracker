@@ -4,7 +4,7 @@ const MODE = document.body.dataset.mode === 'admin' ? 'admin' : 'team';
 const API = (window.ACQ_CONFIG && window.ACQ_CONFIG.apiUrl) || '';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const FREQ = {M:{l:'Monthly',n:1},Q:{l:'Quarterly',n:3},S:{l:'Every 6 months',n:6},A:{l:'Annual',n:12},N:{l:'As needed'},X:{l:'Not applicable'}};
+const FREQ = {M:{l:'Monthly (every month)',n:1},B:{l:'Every 2 months',n:2},Q:{l:'Quarterly (every 3 months)',n:3},S:{l:'Every 6 months',n:6},A:{l:'Annually (once a year)',n:12},T:{l:'Every 2 years',n:24},N:{l:'As needed'},X:{l:'Not applicable'}};
 const PW_KEY = 'acq.pw.' + MODE;
 const ls = {get(k){try{return localStorage.getItem('acq.'+k)}catch(e){return null}}, set(k,v){try{localStorage.setItem('acq.'+k,v)}catch(e){}}};
 const pad = n => String(n).padStart(2,'0');
@@ -107,7 +107,7 @@ function dueLabel(i) {
 }
 function ctl(t, i) {
   return `<div class="ctl"><select class="f fq" data-id="${esc(t.id)}" aria-label="Frequency for ${esc(t.std)}"><option value="">Set frequency…</option>${Object.entries(FREQ).map(([k,f]) => `<option value="${k}"${t.freq===k?' selected':''}>${f.l}</option>`).join('')}</select>
-  <input class="f ow" data-id="${esc(t.id)}" list="owl" placeholder="Owner" maxlength="80" value="${esc(t.owner||'')}" aria-label="Owner for ${esc(t.std)}">
+  <input class="f ow" data-id="${esc(t.id)}" list="owl" placeholder="Type assignee" maxlength="80" value="${esc(t.owner||'')}" aria-label="Owner for ${esc(t.std)}">
   ${FREQ[t.freq]?.n ? `<input class="f nd" type="date" data-id="${esc(t.id)}" value="${i.next?iso(i.next):''}" aria-label="Next due date for ${esc(t.std)}">` : ''}${i.st==='unset'?'':dueLabel(i)}</div>`;
 }
 function row(t, i) {
@@ -145,7 +145,7 @@ function detail(t, i) {
     <label for="dn-${esc(t.id)}">Note or where the proof is filed (optional)</label><textarea id="dn-${esc(t.id)}" name="note" maxlength="500" placeholder="e.g. Reviewed with leadership; minutes in Drive › Compliance › 2026"></textarea>
     <p class="phi">Don't enter patient names or other PHI here.</p>
     <p style="margin:10px 0 0;display:flex;justify-content:flex-end"><button class="btn pri" type="submit">${verb}</button></p>
-    ${f && f.n ? `<p class="phi">Next due is set one cycle (${esc(f.l.toLowerCase())}) after the date you enter.</p>` : ''}</form>
+    ${f && f.n ? `<p class="phi">Next due is set one cycle after the date you enter: ${esc(f.l.toLowerCase())}.</p>` : ''}</form>
   </div>`;
 }
 function timeline(items) {
