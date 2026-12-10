@@ -18,6 +18,7 @@ const MON = d => d.toLocaleDateString(undefined,{month:'long',year:'numeric'});
 let pw = '', tasks = new Map(), hist = new Map(), loaded = false;
 let view = ls.get('view') || 'timeline', fSec = '', fOwner = ls.get('owner.'+MODE) || '', fSt = '', q = '';
 let openId = null, calM = null, pend = false, confirmDel = null, adding = false, me = ls.get('me') || '';
+let shown = [], people = [], selMode = false, sel = new Set(), peopleOpen = false, renaming = null, confirmRm = null;
 
 /* ---------- API ---------- */
 async function api(action, extra) {
@@ -30,13 +31,13 @@ async function api(action, extra) {
   if (!j.ok) { if (j.error === 'bad_password' && loaded) signOut('Your password no longer works. Sign in again.'); throw j }
   return j;
 }
-const ERR = {network:"Couldn't reach the tracker. Check your connection and try again.", bad_password:'That password is not right.', no_api:'The site is not connected to its Google Sheet yet (config.js).', bad_date:'Pick a date that is today or earlier.', need_name:'Enter who completed it.', admin_only:'Only admins can do that.', too_late:'Too late to undo. Ask an admin to fix it in the Sheet.', not_custom:'Only tasks you added can be deleted.', server:'The tracker hit an error. Try again.'};
+const ERR = {network:"Couldn't reach the tracker. Check your connection and try again.", bad_password:'That password is not right.', no_api:'The site is not connected to its Google Sheet yet (config.js).', bad_date:'Pick a date that is today or earlier.', need_name:'Enter who completed it.', admin_only:'Only admins can do that.', too_late:'Too late to undo. Ask an admin to fix it in the Sheet.', none_selected:'Select at least one task first.', bad_section:'Section must be 1–9.', need_text:'Standard and requirement are required.', server:'The tracker hit an error. Try again.'};
 const errMsg = e => ERR[e && e.error] || ERR.server;
 
 async function load(quiet) {
   try {
     const j = await api('list');
-    tasks = new Map(j.tasks.map(t => [t.id, t]));
+    tasks = new Map(j.tasks.map(t => [t.id, t])); people = j.people || [];
     loaded = true; $('#conn').textContent = 'Synced ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
     render(true);
   } catch (e) { if (!quiet) toast(errMsg(e), true); else $('#conn').textContent = 'Offline — retrying'; }
@@ -57,7 +58,7 @@ async function signIn(p, remember) {
   pw = p; $('#lerr').textContent = ''; $('#lgo').disabled = true; $('#lgo').textContent = 'Checking…';
   try {
     const j = await api('list');
-    tasks = new Map(j.tasks.map(t => [t.id, t])); loaded = true;
+    tasks = new Map(j.tasks.map(t => [t.id, t])); people = j.people || []; loaded = true;
     try { (remember ? localStorage : sessionStorage).setItem(PW_KEY, p) } catch (e) {}
     $('#login').hidden = true; $('#app').hidden = false; $('#tiles').hidden = false; $('#signout').hidden = false;
     $('#conn').textContent = 'Synced ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
@@ -81,7 +82,7 @@ function base() {
   return [...tasks.values()].filter(t => (!fSec || String(t.sec) === fSec) && (!fOwner || (fOwner === '__none' ? !t.owner : (t.owner||'').toLowerCase() === fOwner.toLowerCase())) && (!qq || (t.std+' '+t.text+' '+(t.owner||'')).toLowerCase().includes(qq)))
     .sort((a,b) => (a.order||0) - (b.order||0)).map(t => ({t, i: info(t)}));
 }
-const owners = () => [...new Set([...tasks.values()].map(t => (t.owner||'').trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+const owners = () => { const m = new Map(); for (const n of [...people, ...[...tasks.values()].map(t => t.owner)]) { const v = (n||'').trim(); if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v) } return [...m.values()].sort((a,b) => a.localeCompare(b)) };
 
 function fillFilters() {
   const secs = [...new Set([...tasks.values()].map(t => t.sec))].sort((a,b) => a-b);
@@ -111,7 +112,8 @@ function ctl(t, i) {
 }
 function row(t, i) {
   const open = openId === t.id, f = FREQ[t.freq];
-  return `<article class="row" id="r-${esc(t.id)}"><div class="rh">
+  const pick = MODE==='admin' && selMode ? `<label class="pick"><input type="checkbox" class="sel" data-id="${esc(t.id)}"${sel.has(t.id)?' checked':''} aria-label="Select ${esc(t.std)}"></label>` : '';
+  return `<article class="row${sel.has(t.id)&&selMode?' picked':''}" id="r-${esc(t.id)}"><div class="rh${pick?' withpick':''}">${pick}
   <button class="tg" data-act="toggle" data-id="${esc(t.id)}" aria-expanded="${open}"><span class="std">${esc(t.std)}</span><span class="tx">${esc(t.text)}${t.cond?`<small>${esc(t.cond)}</small>`:''}</span></button>
   ${MODE==='admin' ? ctl(t,i) : `<div class="meta"><span class="own${t.owner?'':' none'}">${esc(t.owner||'Unassigned')}</span>${f?`<span>${esc(f.l)}</span>`:''}${dueLabel(i)}</div>`}
   </div>${open ? detail(t,i) : ''}</article>`;
@@ -130,7 +132,12 @@ function detail(t, i) {
     ${f && f.n ? `<dt>Next due</dt><dd>${i.next ? esc(fmt(i.next)) : 'Not set'}</dd>` : ''}
     </dl>
     <h3 style="margin-top:16px">History</h3>${hh}
-    ${MODE==='admin' && t.custom ? `<p style="margin-top:14px"><button class="btn danger" data-act="del" data-id="${esc(t.id)}">${confirmDel===t.id?'Click again to delete this task':'Delete custom task'}</button></p>` : ''}
+    ${MODE==='admin' ? `<form class="edit" data-id="${esc(t.id)}"><h3 style="margin-top:18px">Edit task</h3>
+      <div class="eg"><label>Standard<input class="f" name="std" maxlength="12" required value="${esc(t.std)}"></label>
+      <label>Section<select class="f" name="sec">${[1,2,3,4,5,6,7,8,9].map(n => `<option${String(n)===String(t.sec)?' selected':''}>${n}</option>`).join('')}</select></label></div>
+      <label>Requirement<textarea class="f" name="text" maxlength="400" required>${esc(t.text)}</textarea></label>
+      <label>Note shown under the task (optional)<input class="f" name="cond" maxlength="200" value="${esc(t.cond||'')}"></label>
+      <p style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:10px 0 0"><button class="btn danger" type="button" data-act="del" data-id="${esc(t.id)}">${confirmDel===t.id?'Click again to delete this task':'Delete task'}</button><button class="btn pri" type="submit">Save task</button></p></form>` : ''}
   </div>
   <form class="done" data-id="${esc(t.id)}"><h3>${verb}</h3>
     <label for="dd-${esc(t.id)}">Date completed</label><input class="f" id="dd-${esc(t.id)}" name="date" type="date" value="${iso(today())}" max="${iso(today())}" required>
@@ -183,10 +190,12 @@ function render(soft) {
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
   let note = '';
   if (!tasks.size) note = '<p class="note"><b>The task list is empty.</b> In the Google Sheet, run Compliance Tracker › 1. Set up sheet.</p>';
-  else if (MODE === 'admin' && all.some(x => x.i.st === 'unset')) note = '<p class="note"><b>Admin:</b> choose a frequency and type an owner for each task. Each change saves on its own. The first due date defaults to one cycle from today; change it with the date box.</p>';
+  else if (MODE === 'admin' && all.some(x => x.i.st === 'unset')) note = '<p class="note"><b>Admin:</b> set a frequency and owner on each row, or use <b>Select tasks</b> to set many at once. Add or rename people under <b>People</b>. Open any task to edit or delete it. First due dates default to one cycle from today.</p>';
   else if (MODE === 'team' && !fOwner && owners().length) note = '<p class="note">Tip: pick your name in the <b>Everyone</b> menu to see only your tasks.</p>';
   $('#msg').innerHTML = note;
+  shown = items.map(x => x.t.id);
   $('#out').innerHTML = view === 'calendar' ? calendar(items) : timeline(items);
+  if (MODE === 'admin') { drawBulk(); if (peopleOpen && !document.activeElement?.closest?.('#peopleBox')) drawPeople() }
   if (fk) { const el = [...document.querySelectorAll('#out [data-id]')].find(x => x.dataset.id === fk[0] && x.className === fk[1]); if (el) el.focus({preventScroll:true}) }
   if (openId && !hist.has(openId)) loadHist(openId);
 }
@@ -228,12 +237,15 @@ $('#out').addEventListener('click', e => { const b = e.target.closest('[data-act
   else if (a === 'goto') { view = 'timeline'; fSt = ''; openId = id; render(); requestAnimationFrame(() => document.getElementById('r-'+id)?.scrollIntoView({block:'center'})) }
   else if (a === 'cal') { const d = +b.dataset.d, T = today(); calM = d ? new Date(calM.getFullYear(), calM.getMonth()+d, 1) : new Date(T.getFullYear(), T.getMonth(), 1); render() }
   else if (a === 'del') { if (confirmDel !== id) { confirmDel = id; render(); return } confirmDel = null; openId = null;
-    api('delete', {id}).then(() => { tasks.delete(id); render(); toast('Task deleted.') }).catch(e => toast(errMsg(e), true)) } });
+    api('delete', {id}).then(() => { tasks.delete(id); sel.delete(id); render(); toast('Task deleted.') }).catch(e => toast(errMsg(e), true)) } });
 $('#out').addEventListener('change', e => { const el = e.target, id = el.dataset.id; if (!id || MODE !== 'admin') return; const t = tasks.get(id);
+  if (el.classList.contains('sel')) { if (el.checked) sel.add(id); else sel.delete(id); el.closest('.row').classList.toggle('picked', el.checked); drawBulk(); return }
   if (el.classList.contains('fq')) update(id, {freq: el.value});
   else if (el.classList.contains('ow')) { const v = el.value.trim().slice(0,80); if (v !== (t.owner||'')) update(id, {owner: v}, v ? 'Owner saved.' : 'Owner cleared.') }
   else if (el.classList.contains('nd')) { if (parse(el.value)) update(id, {next: el.value}, 'Due date saved.') } });
-$('#out').addEventListener('submit', e => { e.preventDefault(); const fm = e.target, id = fm.dataset.id, d = fm.date.value, by = fm.by.value.trim();
+$('#out').addEventListener('submit', e => { e.preventDefault(); const fm = e.target, id = fm.dataset.id;
+  if (fm.classList.contains('edit')) { const f = {std: fm.std.value.trim(), sec: fm.sec.value, text: fm.text.value.trim(), cond: fm.cond.value.trim()}; if (!f.std || !f.text) return; update(id, f, 'Task saved.'); return }
+  const d = fm.date.value, by = fm.by.value.trim();
   if (!parse(d)) return; if (!by) { fm.by.focus(); return }
   const btn = fm.querySelector('[type=submit]'), label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving…';
   complete(id, d, by.slice(0,80), fm.note.value.trim().slice(0,500)).finally(() => { if (btn.isConnected) { btn.disabled = false; btn.textContent = label } }) });
@@ -245,6 +257,51 @@ document.addEventListener('visibilitychange', () => { if (loaded && document.vis
 /* Admin: add a task */
 if (MODE === 'admin') {
   $('#addT').addEventListener('click', () => { adding = !adding; drawAdd() });
+  $('#selT').addEventListener('click', () => { selMode = !selMode; if (!selMode) sel.clear(); if (selMode && view === 'calendar') view = 'timeline'; $('#selT').classList.toggle('on', selMode); $('#selT').textContent = selMode ? 'Done selecting' : 'Select tasks'; render() });
+  $('#pplT').addEventListener('click', () => { peopleOpen = !peopleOpen; renaming = null; confirmRm = null; $('#pplT').classList.toggle('on', peopleOpen); drawPeople() });
+  $('#bulkBox').addEventListener('click', async e => { const b = e.target.closest('[data-b]'); if (!b) return; const a = b.dataset.b;
+    if (a === 'all') { shown.forEach(id => sel.add(id)); render() }
+    else if (a === 'none') { sel.clear(); render() }
+    else if (a === 'apply') { const F = $('#bulkF'), f = {};
+      if (F.bfreq.value) f.freq = F.bfreq.value === '-' ? '' : F.bfreq.value;
+      if (F.bown.value.trim()) f.owner = F.bown.value.trim() === '-' ? '' : F.bown.value.trim();
+      if (parse(F.bnext.value)) f.next = F.bnext.value;
+      if (!Object.keys(f).length) { toast('Choose a frequency, owner or date to apply.', true); return }
+      b.disabled = true; b.textContent = 'Applying…';
+      try { const j = await api('bulk', {ids: [...sel], fields: f}); sel.clear(); $('#bulkBox').innerHTML = ''; await load(); toast(`Updated ${j.count} task${j.count===1?'':'s'}.`) } catch (err) { toast(errMsg(err), true); b.disabled = false; drawBulk() } } });
+  $('#peopleBox').addEventListener('click', async e => { const b = e.target.closest('[data-p]'); if (!b) return; const a = b.dataset.p, nm = b.dataset.n;
+    try {
+      if (a === 'add') { const v = $('#pnew').value.trim(); if (!v) return; const j = await api('person_add', {name: v}); people = j.people; drawPeople(); render(); toast(v + ' added.') }
+      else if (a === 'ren') { renaming = nm; confirmRm = null; drawPeople(); $('#pren')?.focus() }
+      else if (a === 'cancel') { renaming = null; drawPeople() }
+      else if (a === 'save') { const v = $('#pren').value.trim(); if (!v || v === nm) { renaming = null; drawPeople(); return } const j = await api('person_rename', {from: nm, to: v}); renaming = null; await load(); people = j.people; drawPeople(); toast(`Renamed. ${j.count} task${j.count===1?'':'s'} updated.`) }
+      else if (a === 'rm') { if (confirmRm !== nm) { confirmRm = nm; drawPeople(); return } confirmRm = null; const j = await api('person_remove', {name: nm}); await load(); people = j.people; drawPeople(); toast(`${nm} removed. ${j.count} task${j.count===1?'':'s'} now unassigned.`) }
+      else if (a === 'show') { fOwner = nm; ls.set('owner.'+MODE, fOwner); render() }
+    } catch (err) { toast(errMsg(err), true) } });
+  $('#peopleBox').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pnew') { e.preventDefault(); $('[data-p=add]').click() } if (e.key === 'Enter' && e.target.id === 'pren') { e.preventDefault(); $('[data-p=save]').click() } });
+}
+function drawBulk() {
+  const box = $('#bulkBox'); if (!selMode) { box.hidden = true; box.innerHTML = ''; return }
+  box.hidden = false;
+  const F0 = $('#bulkF');
+  if (F0) { F0.querySelector('b').textContent = sel.size + ' selected'; F0.querySelector('[data-b=all]').textContent = 'Select all ' + shown.length + ' shown'; const ap = F0.querySelector('[data-b=apply]'); ap.disabled = !sel.size; ap.textContent = 'Apply to ' + sel.size; return }
+  const keep = $('#bulkF') ? {f: $('#bulkF').bfreq.value, o: $('#bulkF').bown.value, n: $('#bulkF').bnext.value} : {f:'', o:'', n:''};
+  box.innerHTML = `<form class="bulk" id="bulkF" onsubmit="return false"><b>${sel.size} selected</b>
+    <button class="btn" type="button" data-b="all">Select all ${shown.length} shown</button><button class="btn" type="button" data-b="none">Clear</button>
+    <select class="f" name="bfreq" aria-label="Frequency for selected"><option value="">Frequency…</option>${Object.entries(FREQ).map(([k,f]) => `<option value="${k}"${keep.f===k?' selected':''}>${f.l}</option>`).join('')}<option value="-"${keep.f==='-'?' selected':''}>Clear frequency</option></select>
+    <input class="f" name="bown" list="owl" maxlength="80" placeholder="Assign to… (- to unassign)" value="${esc(keep.o)}" aria-label="Owner for selected">
+    <label class="bl">Next due <input class="f" type="date" name="bnext" value="${esc(keep.n)}"></label>
+    <button class="btn pri" type="button" data-b="apply"${sel.size?'':' disabled'}>Apply to ${sel.size}</button></form>`;
+}
+function drawPeople() {
+  const box = $('#peopleBox'); box.hidden = !peopleOpen; if (!peopleOpen) { box.innerHTML = ''; return }
+  const cnt = {}; for (const t of tasks.values()) { const k = (t.owner||'').trim().toLowerCase(); if (k) cnt[k] = (cnt[k]||0) + 1 }
+  const list = owners();
+  box.innerHTML = `<section class="ppl"><h2>People</h2><p class="phi">Everyone who can be assigned tasks. Renaming someone updates all their tasks. Removing someone unassigns their tasks.</p>
+  <div class="padd"><input class="f" id="pnew" maxlength="80" placeholder="Full name" aria-label="New person's name"><button class="btn pri" type="button" data-p="add">Add person</button></div>
+  ${list.length ? '<ul>' + list.map(n => { const c = cnt[n.toLowerCase()] || 0;
+    return renaming === n ? `<li><input class="f" id="pren" maxlength="80" value="${esc(n)}" aria-label="New name for ${esc(n)}"><span class="pa"><button class="btn pri" type="button" data-p="save" data-n="${esc(n)}">Save</button><button class="btn" type="button" data-p="cancel">Cancel</button></span></li>`
+    : `<li><span class="pn">${esc(n)}</span><button class="lnk" type="button" data-p="show" data-n="${esc(n)}">${c} task${c===1?'':'s'}</button><span class="pa"><button class="btn" type="button" data-p="ren" data-n="${esc(n)}">Rename</button><button class="btn danger" type="button" data-p="rm" data-n="${esc(n)}">${confirmRm===n?'Confirm remove':'Remove'}</button></span></li>` }).join('') + '</ul>' : '<p class="phi">No one yet. Add the people who will own tasks.</p>'}</section>`;
 }
 function drawAdd() {
   const box = $('#addBox'); box.hidden = !adding; $('#addT').textContent = adding ? 'Close' : 'Add task'; if (!adding) { box.innerHTML = ''; return }

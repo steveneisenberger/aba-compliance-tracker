@@ -7,12 +7,14 @@ Shared tracker for the 129 recurring ACQ requirements (sections 1–9).
 | Team (assignees) | `https://steveneisenberger.github.io/aba-compliance-tracker/` | Team password (shared by everyone) |
 | Admin | `https://steveneisenberger.github.io/aba-compliance-tracker/admin/` | Admin password |
 
-- **Admins** set each task's frequency (Monthly, Quarterly, Every 6 months, Annual, As needed, Not applicable), type in its owner, adjust due dates, and add or delete custom tasks.
+- **Admins** set each task's frequency (Monthly, Quarterly, Every 6 months, Annual, As needed, Not applicable), owner and next due date, one row at a time or many at once (**Select tasks**). They manage the list of assignees (**People**: add, rename across all tasks, remove) and edit, add or delete tasks.
 - **Team members** see every task, filter to their own name, and log completions with a date, their name and an optional note. Next due moves forward one cycle automatically. A completion can be undone for 15 minutes.
-- Data lives in a Google Sheet (tabs **Tasks** and **Log**). The website is only the front end; the Sheet's Apps Script checks passwords, so they never appear in this public repo.
+- Data lives in a Google Sheet (tabs **Tasks**, **People** and **Log**). The website is only the front end; the Sheet's Apps Script checks passwords, so they never appear in this public repo.
 - Do not enter patient names or other PHI in notes.
 
 ## One-time setup (about 10 minutes)
+
+Create the Sheet while signed in **only** to the Google account that should own the data (Apps Script picks the wrong account when several are signed in). Or let Claude Code do most of it: see `CLAUDE_CODE_SETUP.md`.
 
 ### 1. Google Sheet + Apps Script
 1. Create a new Google Sheet named **ACQ Compliance Tracker**.
@@ -33,7 +35,7 @@ Repo **Settings › Pages › Build and deployment**: Source **Deploy from a bra
 
 ## Changing things later
 - **Change passwords:** run **Compliance Tracker › 2. Set passwords** again. Everyone signed in is asked to sign in again.
-- **Edit `Code.gs`:** after pasting new code, use **Deploy › Manage deployments › edit (pencil) › Version: New version › Deploy** so the same URL keeps working.
+- **Edit `Code.gs`:** after pasting new code, use **Deploy › Manage deployments › edit (pencil) › Version: New version › Deploy** so the same URL keeps working. With clasp: `clasp push` then `clasp deploy -i <deploymentId>`.
 - **Bulk edits:** you can edit the **Tasks** tab directly (keep the `id` column unchanged). Frequency codes: `M` monthly, `Q` quarterly, `S` every 6 months, `A` annual, `N` as needed, `X` not applicable. Dates are `yyyy-mm-dd`.
 - **Audit trail:** the **Log** tab keeps every completion, with an `undone` flag when one was reversed.
 

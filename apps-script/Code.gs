@@ -12,6 +12,7 @@ const FREQ_MONTHS = { M: 1, Q: 3, S: 6, A: 12 };
 const FREQ_OK = ['', 'M', 'Q', 'S', 'A', 'N', 'X'];
 const TASK_COLS = ['id', 'std', 'sec', 'text', 'cond', 'freq', 'owner', 'next', 'last', 'lastBy', 'lastNote', 'order', 'custom'];
 const LOG_COLS = ['logId', 'at', 'taskId', 'std', 'date', 'by', 'note', 'role', 'undone', 'prev'];
+const PEOPLE_COLS = ['name', 'added'];
 
 /* ---------- Sheet menu ---------- */
 
@@ -32,6 +33,7 @@ function setupSheet() {
   }
   if (!t) t = ss.insertSheet('Tasks');
   let l = ss.getSheetByName('Log') || ss.insertSheet('Log');
+  peopleSheet_();
   t.clear(); l.clear();
   t.getRange(1, 1, 1000, TASK_COLS.length).setNumberFormat('@');
   l.getRange(1, 1, 5000, LOG_COLS.length).setNumberFormat('@');
@@ -81,13 +83,17 @@ function doPost(e) {
   try {
     lock.waitLock(20000);
     switch (req.action) {
-      case 'list': return json_({ ok: true, role: role, tasks: readTasks_(), today: today_() });
+      case 'list': return json_({ ok: true, role: role, tasks: readTasks_(), people: people_(), today: today_() });
       case 'history': return json_({ ok: true, rows: history_(String(req.id)) });
       case 'complete': return json_(complete_(req, role));
       case 'undo': return json_(undo_(req));
       case 'update': return role === 'admin' ? json_(update_(req)) : json_({ ok: false, error: 'admin_only' });
       case 'add': return role === 'admin' ? json_(add_(req)) : json_({ ok: false, error: 'admin_only' });
       case 'delete': return role === 'admin' ? json_(del_(req)) : json_({ ok: false, error: 'admin_only' });
+      case 'bulk': return role === 'admin' ? json_(bulk_(req)) : json_({ ok: false, error: 'admin_only' });
+      case 'person_add': return role === 'admin' ? json_(personAdd_(req)) : json_({ ok: false, error: 'admin_only' });
+      case 'person_rename': return role === 'admin' ? json_(personRename_(req)) : json_({ ok: false, error: 'admin_only' });
+      case 'person_remove': return role === 'admin' ? json_(personRemove_(req)) : json_({ ok: false, error: 'admin_only' });
       default: return json_({ ok: false, error: 'bad_action' });
     }
   } catch (err) {
@@ -217,11 +223,15 @@ function update_(req) {
   if ('owner' in f) out.owner = clip_(f.owner, 80);
   if ('next' in f) { if (f.next !== '' && !isDate_(f.next)) return { ok: false, error: 'bad_date' }; out.next = f.next; }
   if ('text' in f) { const tx = clip_(f.text, 400); if (!tx) return { ok: false, error: 'need_text' }; out.text = tx; }
+  if ('std' in f) { const sd = clip_(f.std, 12); if (!sd) return { ok: false, error: 'need_text' }; out.std = sd; }
+  if ('sec' in f) { const sc = Number(f.sec); if (!(sc >= 1 && sc <= 9)) return { ok: false, error: 'bad_section' }; out.sec = sc; }
+  if ('cond' in f) out.cond = clip_(f.cond, 200);
   if ('freq' in out) {
     const t = getTask_(row), m = FREQ_MONTHS[out.freq];
     if (m && !('next' in out)) out.next = t.last ? addMonths_(t.last, m) : (t.next || addMonths_(today_(), m));
   }
   setFields_(row, out);
+  if (out.owner) addPeople_([out.owner]);
   return { ok: true, task: getTask_(row) };
 }
 
@@ -246,9 +256,105 @@ function add_(req) {
 function del_(req) {
   const row = findRow_(String(req.id || ''));
   if (row < 0) return { ok: false, error: 'not_found' };
-  if (getTask_(row).custom !== 'yes') return { ok: false, error: 'not_custom' };
   sheet_('Tasks').deleteRow(row);
   return { ok: true };
+}
+
+/* ---------- Bulk edits and people ---------- */
+
+function allRows_() {
+  const sh = sheet_('Tasks');
+  const n = sh.getLastRow() - 1;
+  return n < 1 ? [] : sh.getRange(2, 1, n, TASK_COLS.length).getValues().map(r => r.map(str_));
+}
+function writeRows_(rows) {
+  if (!rows.length) return;
+  sheet_('Tasks').getRange(2, 1, rows.length, TASK_COLS.length).setNumberFormat('@').setValues(rows);
+}
+const C = name => TASK_COLS.indexOf(name);
+
+function bulk_(req) {
+  const ids = Array.isArray(req.ids) ? req.ids.map(String) : [];
+  const f = req.fields || {};
+  if (!ids.length) return { ok: false, error: 'none_selected' };
+  if ('freq' in f && FREQ_OK.indexOf(f.freq) < 0) return { ok: false, error: 'bad_freq' };
+  if ('next' in f && f.next !== '' && !isDate_(f.next)) return { ok: false, error: 'bad_date' };
+  const want = new Set(ids), rows = allRows_(), t0 = today_();
+  let n = 0;
+  rows.forEach(r => {
+    if (!want.has(r[0])) return;
+    n++;
+    if ('owner' in f) r[C('owner')] = clip_(f.owner, 80);
+    if ('freq' in f) {
+      r[C('freq')] = f.freq;
+      const m = FREQ_MONTHS[f.freq];
+      if (m && !('next' in f)) r[C('next')] = r[C('last')] ? addMonths_(r[C('last')], m) : (r[C('next')] || addMonths_(t0, m));
+    }
+    if ('next' in f) r[C('next')] = f.next;
+  });
+  writeRows_(rows);
+  if (f.owner) addPeople_([clip_(f.owner, 80)]);
+  return { ok: true, count: n };
+}
+
+function peopleSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let p = ss.getSheetByName('People');
+  if (!p) {
+    p = ss.insertSheet('People');
+    p.getRange(1, 1, 1, PEOPLE_COLS.length).setValues([PEOPLE_COLS]).setFontWeight('bold');
+    p.setFrozenRows(1);
+  }
+  return p;
+}
+function peopleRows_() {
+  const p = peopleSheet_(), n = p.getLastRow() - 1;
+  return n < 1 ? [] : p.getRange(2, 1, n, PEOPLE_COLS.length).getValues().map(r => r.map(str_)).filter(r => r[0]);
+}
+function people_() {
+  const seen = {}, out = [];
+  peopleRows_().map(r => r[0]).concat(readTasks_().map(t => t.owner)).forEach(nm => {
+    const k = String(nm || '').trim().toLowerCase();
+    if (k && !seen[k]) { seen[k] = 1; out.push(String(nm).trim()); }
+  });
+  return out.sort((a, b) => a.localeCompare(b));
+}
+function addPeople_(names) {
+  const have = {}; peopleRows_().forEach(r => { have[r[0].toLowerCase()] = 1; });
+  const p = peopleSheet_();
+  names.forEach(nm => { if (nm && !have[nm.toLowerCase()]) { p.appendRow([nm, today_()]); have[nm.toLowerCase()] = 1; } });
+}
+function setPeople_(names) {
+  const p = peopleSheet_(), n = p.getLastRow() - 1;
+  if (n > 0) p.getRange(2, 1, n, PEOPLE_COLS.length).clearContent();
+  if (names.length) p.getRange(2, 1, names.length, PEOPLE_COLS.length).setValues(names.map(nm => [nm, today_()]));
+}
+
+function personAdd_(req) {
+  const nm = clip_(req.name, 80);
+  if (!nm) return { ok: false, error: 'need_name' };
+  addPeople_([nm]);
+  return { ok: true, people: people_() };
+}
+function personRename_(req) {
+  const from = clip_(req.from, 80), to = clip_(req.to, 80);
+  if (!from || !to) return { ok: false, error: 'need_name' };
+  const rows = allRows_(); let n = 0;
+  rows.forEach(r => { if (r[C('owner')].trim().toLowerCase() === from.toLowerCase()) { r[C('owner')] = to; n++; } });
+  writeRows_(rows);
+  const list = peopleRows_().map(r => r[0]).filter(x => x.toLowerCase() !== from.toLowerCase());
+  if (!list.some(x => x.toLowerCase() === to.toLowerCase())) list.push(to);
+  setPeople_(list);
+  return { ok: true, count: n, people: people_() };
+}
+function personRemove_(req) {
+  const nm = clip_(req.name, 80);
+  if (!nm) return { ok: false, error: 'need_name' };
+  const rows = allRows_(); let n = 0;
+  rows.forEach(r => { if (r[C('owner')].trim().toLowerCase() === nm.toLowerCase()) { r[C('owner')] = ''; n++; } });
+  writeRows_(rows);
+  setPeople_(peopleRows_().map(r => r[0]).filter(x => x.toLowerCase() !== nm.toLowerCase()));
+  return { ok: true, count: n, people: people_() };
 }
 
 function json_(o) {

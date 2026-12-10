@@ -36,7 +36,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .seg button{border:0;background:none;padding:0 14px;min-height:42px;cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .f{min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;font-size:16px}
-#q{flex:1 1 200px}
+#q{flex:1 1 160px}
 .btn{min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:0 14px;cursor:pointer;white-space:nowrap}
 .btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .btn.on{border-color:var(--acc);color:var(--acc)}
@@ -113,3 +113,24 @@ main{padding-block:18px 64px}
 .tag a,.tag button{color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;font:inherit}
 .done .f{width:100%}
 .phi{font-size:13px;color:var(--mut);margin:6px 0 0}
+
+/* Admin: selection, bulk bar, people, task editing */
+.rh.withpick{grid-template-columns:auto minmax(0,1fr) auto}
+.pick{display:flex;align-items:center;justify-content:center;width:44px;min-height:44px;cursor:pointer}
+.pick input{width:20px;height:20px}
+.row.picked{background:light-dark(#eef7fd,#10283d)}
+.bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 0 10px}
+.bulk b{font-family:Outfit,sans-serif;font-size:17px;margin-right:4px;white-space:nowrap}
+.bulk input[name=bown]{width:15em}.bl{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:14px;white-space:nowrap}
+.ppl{background:var(--card);border-radius:14px;padding:18px;margin-bottom:12px}
+.ppl h2{font-size:20px}
+.ppl ul{list-style:none;margin:12px 0 0;padding:0}
+.ppl li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.pn{font-weight:600;flex:1 1 10em}.pa{display:flex;gap:6px;margin-left:auto}
+.ppl li .f{flex:1 1 14em}
+.padd{display:flex;gap:8px;margin-top:10px}.padd .f{flex:1}
+.lnk{background:none;border:0;color:var(--acc);text-decoration:underline;cursor:pointer;min-height:44px;padding:0 4px}
+.edit label{display:block;font-size:14px;color:var(--mut);margin:8px 0 4px}
+.edit .f{width:100%;font-size:16px}.edit textarea.f{min-height:72px;padding:8px 10px}
+.eg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+@media(max-width:760px){.rh.withpick{grid-template-columns:auto minmax(0,1fr)}.rh.withpick .ctl,.rh.withpick .meta{grid-column:1/-1}.bulk input[name=bown]{width:auto;flex:1 1 12em}}

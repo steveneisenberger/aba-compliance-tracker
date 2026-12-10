@@ -9,7 +9,7 @@
 </head><body data-mode="admin">
 <header class="band"><div class="wrap">
   <div class="top">
-    <div><h1>ACQ compliance tracker · Admin</h1><p>Set how often each requirement recurs, who owns it and when it is next due. Every change saves to the shared Google Sheet.</p></div>
+    <div><h1>ACQ compliance tracker · Admin</h1><p>Assign owners, frequencies and due dates, manage people, and edit tasks. Every change saves to the shared Google Sheet.</p></div>
     <div class="who"><span class="tag" id="conn">Loading…</span><span class="tag"><a href="../">Team page</a></span><span class="tag" id="signout" hidden><button type="button">Sign out</button></span></div>
   </div>
   <div class="tiles" id="tiles" role="group" aria-label="Filter by status" hidden>
@@ -38,10 +38,13 @@
   <select class="f" id="fOwner" aria-label="Owner"><option value="">Everyone</option></select>
   <span class="sp"></span>
   <button class="btn" id="exp">Export CSV</button>
+  <button class="btn" id="pplT">People</button>
+  <button class="btn" id="selT">Select tasks</button>
   <button class="btn pri" id="addT">Add task</button>
-</div></nav>
+</div><div class="wrap" id="bulkBox" hidden></div></nav>
 <main class="wrap">
   <div id="msg"></div>
+  <div id="peopleBox" hidden></div>
   <div id="addBox" hidden></div>
   <div id="out"></div>
 </main>
